@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TodoDone • Фокус на главном</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Ccircle%20cx='8'%20cy='8'%20r='7'%20fill='%239C88FF'/%3E%3Cpath%20d='M4.5%208L7%2010.5%2011.5%206'%20fill='none'%20stroke='white'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-900 min-h-screen">
+  <div id="root"></div>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+  <script type="text/babel" data-presets="env,react">
+    const { useState, useEffect, useRef } = React;
+    const { createRoot } = ReactDOM;
+
+    const IconBase = ({ className, children, ...rest }) => (
+      <svg
+        {...rest}
+        className={className}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {children}
+      </svg>
+    );
+
+    const Calendar = (props) => (
+      <IconBase {...props}>
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+        <line x1="3" y1="10" x2="21" y2="10" />
+        <line x1="8" y1="2" x2="8" y2="6" />
+        <line x1="16" y1="2" x2="16" y2="6" />
+      </IconBase>
+    );
+
+    const Trash2 = (props) => (
+      <IconBase {...props}>
+        <path d="M5 6h14" />
+        <path d="M10 6V4h4v2" />
+        <rect x="6" y="6" width="12" height="14" rx="2" />
+        <line x1="10" y1="11" x2="10" y2="18" />
+        <line x1="14" y1="11" x2="14" y2="18" />
+      </IconBase>
+    );
+
+    const CheckCircle2 = (props) => (
+      <IconBase {...props}>
+        <circle cx="12" cy="12" r="10" />
+        <polyline points="9 12.5 11 14.5 15 10.5" />
+      </IconBase>
+    );
+
+    const Circle = (props) => (
+      <IconBase {...props}>
+        <circle cx="12" cy="12" r="10" />
+      </IconBase>
+    );
+
+    const AlertCircle = (props) => (
+      <IconBase {...props}>
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12" y2="16.01" />
+      </IconBase>
+    );
+
+    const ChevronLeft = (props) => (
+      <IconBase {...props}>
+        <polyline points="15 18 9 12 15 6" />
+      </IconBase>
+    );
+
+    const ChevronRight = (props) => (
+      <IconBase {...props}>
+        <polyline points="9 18 15 12 9 6" />
+      </IconBase>
+    );
+
+    const Plus = (props) => (
+      <IconBase {...props}>
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </IconBase>
+    );
+
+    const formatDate = (date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    const parseDate = (dateStr) => {
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    };
+
+    const formatDisplayDate = (dateStr) => {
+      const date = parseDate(dateStr);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+
+      if (dateStr === formatDate(today)) return 'Сегодня';
+      if (dateStr === formatDate(yesterday)) return 'Вчера';
+      if (dateStr === formatDate(tomorrow)) return 'Завтра';
+
+      const options = { day: 'numeric', month: 'long', weekday: 'short' };
+      return date.toLocaleDateString('ru-RU', options);
+    };
+
+    const STORAGE_KEY = 'tododone.tasks.v1';
+    const MAX_TASKS = 3;
+
+    function TodoDoneApp() {
+      const [currentDay, setCurrentDay] = useState(() => formatDate(new Date()));
+      const [tasksByDay, setTasksByDay] = useState({});
+      const [inputValue, setInputValue] = useState('');
+      const [storageError, setStorageError] = useState(false);
+      const [validationError, setValidationError] = useState('');
+      const [showInput, setShowInput] = useState(false);
+      const inputRef = useRef(null);
+
+      useEffect(() => {
+        try {
+          const stored = localStorage.getItem(STORAGE_KEY);
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (parsed.version === 'v1' && parsed.tasksByDay) {
+              setTasksByDay(parsed.tasksByDay);
+            }
+          }
+        } catch (error) {
+          console.error('Failed to load tasks:', error);
+          setStorageError(true);
+        }
+      }, []);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              version: 'v1',
+              tasksByDay
+            })
+          );
+          setStorageError(false);
+        } catch (error) {
+          console.error('Failed to save tasks:', error);
+          setStorageError(true);
+        }
+      }, [tasksByDay]);
+
+      useEffect(() => {
+        const handleStorage = (e) => {
+          if (e.key === STORAGE_KEY && e.newValue) {
+            try {
+              const parsed = JSON.parse(e.newValue);
+              if (parsed.version === 'v1' && parsed.tasksByDay) {
+                setTasksByDay(parsed.tasksByDay);
+              }
+            } catch (error) {
+              console.error('Failed to sync from other tab:', error);
+            }
+          }
+        };
+
+        window.addEventListener('storage', handleStorage);
+        return () => window.removeEventListener('storage', handleStorage);
+      }, []);
+
+      useEffect(() => {
+        if (showInput && inputRef.current) {
+          inputRef.current.focus();
+        }
+      }, [showInput]);
+
+      const currentTasks = tasksByDay[currentDay] || [];
+      const activeTasks = currentTasks.filter((t) => !t.done);
+      const completedTasks = currentTasks.filter((t) => t.done);
+      const isLimitReached = activeTasks.length >= MAX_TASKS;
+
+      const addTask = () => {
+        const title = inputValue.trim();
+
+        if (!title) {
+          setValidationError('Введите текст задачи');
+          if (inputRef.current) {
+            inputRef.current.focus();
+          }
+          return;
+        }
+
+        if (isLimitReached) {
+          return;
+        }
+
+        const newTask = {
+          id: `${Date.now()}-${Math.random()}`,
+          title,
+          done: false,
+          createdAt: new Date().toISOString(),
+          completedAt: null,
+          day: currentDay
+        };
+
+        setTasksByDay((prev) => ({
+          ...prev,
+          [currentDay]: [newTask, ...(prev[currentDay] || [])]
+        }));
+
+        setInputValue('');
+        setValidationError('');
+        setShowInput(false);
+      };
+
+      const toggleTask = (taskId) => {
+        const startTime = performance.now();
+
+        setTasksByDay((prev) => {
+          const dayTasks = prev[currentDay] || [];
+          const updatedTasks = dayTasks.map((task) => {
+            if (task.id === taskId) {
+              return {
+                ...task,
+                done: !task.done,
+                completedAt: !task.done ? new Date().toISOString() : null
+              };
+            }
+            return task;
+          });
+
+          const active = updatedTasks.filter((t) => !t.done);
+          const completed = updatedTasks.filter((t) => t.done);
+
+          return {
+            ...prev,
+            [currentDay]: [...active, ...completed]
+          };
+        });
+
+        const endTime = performance.now();
+        console.log(`Toggle task took ${endTime - startTime}ms`);
+      };
+
+      const deleteTask = (taskId) => {
+        setTasksByDay((prev) => ({
+          ...prev,
+          [currentDay]: (prev[currentDay] || []).filter((t) => t.id !== taskId)
+        }));
+      };
+
+      const changeDay = (offset) => {
+        const startTime = performance.now();
+
+        const current = parseDate(currentDay);
+        current.setDate(current.getDate() + offset);
+        setCurrentDay(formatDate(current));
+        setShowInput(false);
+
+        const endTime = performance.now();
+        console.log(`Day navigation took ${endTime - startTime}ms`);
+      };
+
+      const goToToday = () => {
+        setCurrentDay(formatDate(new Date()));
+        setShowInput(false);
+      };
+
+      const handleKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addTask();
+        } else if (e.key === 'Escape') {
+          setShowInput(false);
+          setInputValue('');
+          setValidationError('');
+        }
+      };
+
+      const isToday = currentDay === formatDate(new Date());
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-900 to-purple-900 p-4 sm:p-8 flex items-center justify-center">
+          <div className="w-full max-w-3xl">
+            {storageError && (
+              <div className="bg-yellow-500 text-yellow-950 p-3 mb-4 rounded-lg shadow-lg" role="alert">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                  <p className="text-sm font-medium">Задачи сохранены только в памяти сессии</p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-center gap-3 mb-6">
+              <button
+                onClick={() => changeDay(-1)}
+                className="p-2 text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-all"
+                aria-label="Предыдущий день"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-center gap-2 text-white/80 min-w-[200px] justify-center">
+                <Calendar className="w-4 h-4" />
+                <span className="text-lg font-medium">{formatDisplayDate(currentDay)}</span>
+              </div>
+
+              <button
+                onClick={() => changeDay(1)}
+                className="p-2 text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-all"
+                aria-label="Следующий день"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+
+              {!isToday && (
+                <button
+                  onClick={goToToday}
+                  className="ml-2 px-3 py-1 text-sm text-indigo-200 hover:text-white hover:bg-white/10 rounded-lg transition-all font-medium"
+                >
+                  Сегодня
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              {isLimitReached && (
+                <div className="bg-white/5 border border-amber-400/30 text-amber-200/80 p-3 rounded-xl" role="alert">
+                  <div className="flex items-center justify-center gap-2">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <p className="text-sm font-medium">Лимит достигнут — сфокусируйтесь на трёх задачах</p>
+                  </div>
+                </div>
+              )}
+
+              {currentTasks.length === 0 ? (
+                <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-3xl p-16 text-center">
+                  <div className="w-20 h-20 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <Circle className="w-10 h-10 text-white/40" />
+                  </div>
+                  <p className="text-2xl text-white/60 mb-2">Нет задач</p>
+                  <p className="text-white/40">Начните с первой задачи дня</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {currentTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className={`group bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 transition-all duration-300 hover:bg-white/15 hover:border-white/30 hover:shadow-xl ${
+                        task.done ? 'opacity-50' : 'shadow-lg'
+                      }`}
+                    >
+                      <div className="flex items-center gap-5">
+                        <button
+                          onClick={() => toggleTask(task.id)}
+                          className="flex-shrink-0 focus:outline-none focus:ring-4 focus:ring-indigo-400/50 rounded-full transition-transform hover:scale-110"
+                          aria-label={task.done ? 'Отметить как незавершённую' : 'Отметить как завершённую'}
+                        >
+                          {task.done ? (
+                            <CheckCircle2 className="w-8 h-8 text-green-400" strokeWidth={2.5} />
+                          ) : (
+                            <Circle className="w-8 h-8 text-white/40 group-hover:text-indigo-400" strokeWidth={2.5} />
+                          )}
+                        </button>
+
+                        <span
+                          className={`flex-1 text-xl transition-all ${
+                            task.done ? 'line-through text-white/40' : 'text-white font-medium'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+
+                        <button
+                          onClick={() => deleteTask(task.id)}
+                          className="flex-shrink-0 p-2 text-white/30 hover:text-red-400 hover:bg-red-500/20 rounded-xl transition-all opacity-0 group-hover:opacity-100 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-red-400"
+                          aria-label="Удалить задачу"
+                        >
+                          <Trash2 className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!showInput && !isLimitReached && (
+                <button
+                  onClick={() => setShowInput(true)}
+                  className="w-full bg-white/10 backdrop-blur-sm border-2 border-dashed border-white/30 hover:border-white/50 hover:bg-white/15 rounded-2xl p-6 transition-all group"
+                >
+                  <div className="flex items-center justify-center gap-3 text-white/60 group-hover:text-white/90">
+                    <Plus className="w-6 h-6" />
+                    <span className="text-lg font-medium">Добавить задачу</span>
+                  </div>
+                </button>
+              )}
+
+              {showInput && (
+                <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 shadow-2xl">
+                  <div className="space-y-3">
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={inputValue}
+                      onChange={(e) => {
+                        setInputValue(e.target.value);
+                        setValidationError('');
+                      }}
+                      onKeyDown={handleKeyDown}
+                      placeholder="Что нужно сделать?"
+                      className={`w-full px-5 py-4 bg-white/20 border-2 rounded-xl text-white placeholder-white/40 focus:outline-none focus:ring-4 focus:ring-indigo-400/50 focus:border-white/40 text-lg ${
+                        validationError ? 'border-red-400' : 'border-white/30'
+                      }`}
+                      aria-label="Новая задача"
+                      aria-invalid={Boolean(validationError)}
+                    />
+                    {validationError && (
+                      <p className="text-sm text-red-300 px-2" role="alert">
+                        {validationError}
+                      </p>
+                    )}
+                    <div className="flex gap-3">
+                      <button
+                        onClick={addTask}
+                        disabled={!inputValue.trim()}
+                        className="flex-1 px-6 py-3 bg-indigo-500 hover:bg-indigo-600 disabled:bg-white/10 disabled:cursor-not-allowed text-white rounded-xl font-semibold transition-all shadow-lg hover:shadow-xl disabled:shadow-none text-lg"
+                      >
+                        Добавить
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowInput(false);
+                          setInputValue('');
+                          setValidationError('');
+                        }}
+                        className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium transition-all"
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {currentTasks.length > 0 && (
+                <div className="flex items-center justify-center gap-4 text-white/40 text-sm pt-4">
+                  <span>
+                    {activeTasks.length} / {MAX_TASKS} активных
+                  </span>
+                  {completedTasks.length > 0 && (
+                    <>
+                      <span>•</span>
+                      <span>{completedTasks.length} выполнено</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="text-center mt-12 text-white/30 text-sm">TodoDone • Фокус на главном</div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = createRoot(document.getElementById('root'));
+    root.render(<TodoDoneApp />);
+  </script>
+</body>
+</html>
